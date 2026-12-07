@@ -24,8 +24,10 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const camera = new THREE.PerspectiveCamera(42, 1, 0.12, 47);
-  camera.position.set(0, 1.42, 7.5);
-  camera.lookAt(0, 1.1, -3.4);
+  const homePosition = new THREE.Vector3(0, 1.42, 7.5);
+  const homeTarget = new THREE.Vector3(0, 1.1, -3.4);
+  camera.position.copy(homePosition);
+  camera.lookAt(homeTarget);
   const frame = canvas.closest('main');
   const budget = {
     low: { moving: 1_500_000, still: 3_200_000, reflection: 640 },
@@ -37,6 +39,7 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
   let still = false;
   let movingBufferNeedsResize = false;
   let reflectionNeedsRefresh = false;
+  let currentOrbit = 0;
   let lastFrameTime;
   let frameCount = 0;
   let frameSum = 0;
@@ -61,24 +64,51 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
       for (const target of reflectionTargets) target.samples = samples;
     }
     const headlights = createHeadlights(scene, porsche.headlamps, quality);
+    // At the head-on camera, the vehicle's right door is on the viewer's left.
+    const doorPanels = {
+      left: porsche.root.getObjectByName('ext_Body_doors_Door_R'),
+      right: porsche.root.getObjectByName('ext_Body_doors_Door_L'),
+    };
+    const anchor = new THREE.Vector3();
     resize();
 
     function render(shot, timestamp) {
+      renderOrbit(shot, 0, timestamp);
+    }
+
+    function renderOrbit(shot, orbit, timestamp) {
       if (still || movingBufferNeedsResize) {
         still = false;
         movingBufferNeedsResize = false;
         resize();
       }
       if (timestamp !== undefined) adaptResolution(timestamp);
+      positionCamera(shot.z, orbit);
       draw(shot);
     }
 
-    function renderStill(shot) {
+    function renderStill(shot, orbit = 0) {
       if (!still) {
         still = true;
         resize();
       }
+      if (positionCamera(shot.z, orbit)) reflectionNeedsRefresh = true;
       draw(shot);
+    }
+
+    function projectDoorAnchors() {
+      camera.updateMatrixWorld();
+      return { left: projectDoor(doorPanels.left), right: projectDoor(doorPanels.right) };
+    }
+
+    function projectDoor(panel) {
+      if (!panel.geometry.boundingBox) panel.geometry.computeBoundingBox();
+      panel.geometry.boundingBox.getCenter(anchor);
+      panel.localToWorld(anchor).project(camera);
+      return {
+        x: THREE.MathUtils.clamp(0.5 + anchor.x * 0.5, 0, 1),
+        y: THREE.MathUtils.clamp(0.5 - anchor.y * 0.5, 0, 1),
+      };
     }
 
     function draw(shot) {
@@ -107,10 +137,35 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
     render(sampleShot(0));
     await finishWarmup(gl);
 
-    return { render, renderStill, resize, resetFrameBudget };
+    return { render, renderOrbit, renderStill, projectDoorAnchors, resize, resetFrameBudget };
   } catch (error) {
     renderer.dispose();
     throw error;
+  }
+
+  function positionCamera(carZ, orbit) {
+    if (orbit === 0 && currentOrbit === 0) return false;
+    currentOrbit = orbit;
+    if (orbit === 0) {
+      camera.position.copy(homePosition);
+      camera.lookAt(homeTarget);
+      return true;
+    }
+
+    const widthFactor = THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.3);
+    const angle = THREE.MathUtils.lerp(0.21, 0.29, widthFactor) * orbit;
+    const radius = homePosition.z - carZ;
+    const sway = orbit * orbit;
+    const originalX = radius * Math.sin(angle);
+    const originalZ = carZ + radius * Math.cos(angle);
+    const originalTargetZ = THREE.MathUtils.lerp(homeTarget.z, carZ - 0.65, sway);
+    const focusDistance = Math.hypot(originalX, originalZ - originalTargetZ);
+    const x = originalX + 0.58 * orbit;
+    const z = originalZ + 0.14 * sway;
+    camera.position.set(x, homePosition.y + 0.1 * sway, z);
+    // Keep the focus distance and pitch as the camera moves in the horizontal plane.
+    camera.lookAt(0, homeTarget.y, z - Math.sqrt(focusDistance ** 2 - x ** 2));
+    return true;
   }
 
   function resize() {

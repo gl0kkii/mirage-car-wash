@@ -7,6 +7,7 @@
     <link rel="icon" href="data:,">
     <link rel="preload" href="./assets/liana.ttf" as="font" type="font/ttf" crossorigin>
     <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./tariffs.css">
     <script type="module" src="./site.js"></script>
   </head>
   <body>
@@ -58,6 +59,53 @@
             <button type="button" class="bay-return">На первый экран</button>
           </div>
         </div>
+        <section class="tariffs" aria-label="Тарифы автомойки" hidden inert>
+          <div class="tariffs-choices">
+            <div class="tariffs-column" data-side="left"></div>
+            <div class="tariffs-column" data-side="right"></div>
+          </div>
+          <div class="tariff-detail" hidden>
+            <section class="tariff-summary" aria-labelledby="tariff-selected-name">
+              <button class="tariff-back" type="button">Назад к тарифам</button>
+              <h2 class="tariff-detail-name" id="tariff-selected-name" tabindex="-1"></h2>
+              <p class="tariff-detail-description"></p>
+              <ul class="tariff-services"></ul>
+              <div class="tariff-total">
+                <span>Итоговая стоимость</span>
+                <strong class="tariff-detail-price"></strong>
+              </div>
+            </section>
+            <form class="tariff-form" aria-labelledby="tariff-booking-title">
+              <h3 id="tariff-booking-title">Запись на мойку</h3>
+              <label>
+                <span>Имя</span>
+                <input name="name" type="text" autocomplete="name" minlength="2" maxlength="80" required>
+              </label>
+              <label>
+                <span>Телефон</span>
+                <input name="phone" type="tel" autocomplete="tel" minlength="7" maxlength="25" required>
+              </label>
+              <label>
+                <span>Марка и модель</span>
+                <input name="car" type="text" minlength="2" maxlength="80" required>
+              </label>
+              <label>
+                <span>Госномер</span>
+                <input name="plate" type="text" autocapitalize="characters" spellcheck="false" minlength="4" maxlength="16" required>
+              </label>
+              <label>
+                <span>Дата</span>
+                <input name="date" type="date" required>
+              </label>
+              <label>
+                <span>Время</span>
+                <input name="time" type="time" required>
+              </label>
+              <button class="tariff-submit" type="submit">Записаться на мойку</button>
+              <p class="tariff-form-status" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
       </section>
       <div class="fade-curtain" aria-hidden="true"></div>
     </main>

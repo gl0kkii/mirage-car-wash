@@ -2,6 +2,7 @@ import { createIntro } from './intro.js';
 import { createBayAudio } from './bay-audio.js';
 import { audioAssets, bayAsset, createLoadProgress, porscheAsset } from './scene-loading.js';
 import { sampleShot, timing } from './scene-timing.js';
+import { createTariffExperience } from './tariffs.js';
 
 const intro = document.querySelector('.intro');
 const entry = document.querySelector('.intro-button');
@@ -27,6 +28,12 @@ let cinematic;
 let muted = false;
 let soundAvailable = false;
 let shot = sampleShot(0);
+let orbit = 0;
+let orbitMoving = false;
+const tariffExperience = createTariffExperience(document.querySelector('.tariffs'), {
+  getDoorAnchors: () => cinematic?.projectDoorAnchors(),
+  moveCamera,
+});
 
 entry.addEventListener('click', launch);
 replay.addEventListener('click', launch);
@@ -39,12 +46,14 @@ sound.addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && phase !== 'intro') returnHome();
+  if (event.key === 'Escape' && phase !== 'intro' && !tariffExperience.escape()) returnHome();
 });
 
 window.addEventListener('resize', () => {
   cinematic?.resize();
-  if (phase === 'final') cinematic?.renderStill(shot);
+  if (phase !== 'final' || !cinematic) return;
+  if (orbitMoving) cinematic.renderOrbit(shot, orbit);
+  else cinematic.renderStill(shot, orbit);
 });
 
 reducedMotion.addEventListener('change', ({ matches }) => {
@@ -104,7 +113,8 @@ async function loadScene() {
 }
 
 async function launch() {
-  if (phase !== 'intro' && phase !== 'final') return;
+  if ((phase !== 'intro' && phase !== 'final') || tariffExperience.isBusy()) return;
+  tariffExperience.reset();
   const currentVisit = ++visit;
   phase = 'preparing';
   const resumeAudio = reducedMotion.matches ? Promise.resolve(false) : audio.unlock();
@@ -195,12 +205,54 @@ function showStill() {
 }
 
 function showFinal() {
-  cinematic?.renderStill(shot);
+  orbit = 0;
+  cinematic?.renderStill(shot, orbit);
   phase = 'final';
   curtain.style.opacity = '0';
   overlay.inert = false;
   overlay.dataset.visible = '';
   heading.focus();
+  void tariffExperience.open();
+}
+
+function moveCamera(target, signal) {
+  if (!cinematic || reducedMotion.matches) {
+    orbit = target;
+    cinematic?.renderStill(shot, orbit);
+    return Promise.resolve();
+  }
+
+  orbitMoving = true;
+  const from = orbit;
+  const duration = 980;
+  return new Promise((resolve) => {
+    let first;
+    let frame;
+
+    function finish() {
+      cancelAnimationFrame(frame);
+      signal.removeEventListener('abort', finish);
+      orbitMoving = false;
+      resolve();
+    }
+
+    function update(now) {
+      first ??= now;
+      const progress = reducedMotion.matches ? 1 : Math.min(1, (now - first) / duration);
+      const eased = progress ** 3 * (10 + progress * (6 * progress - 15));
+      orbit = from + (target - from) * eased;
+      if (progress === 1) {
+        cinematic.renderStill(shot, target);
+        finish();
+      } else {
+        cinematic.renderOrbit(shot, orbit, now);
+        frame = requestAnimationFrame(update);
+      }
+    }
+
+    signal.addEventListener('abort', finish, { once: true });
+    frame = requestAnimationFrame(update);
+  });
 }
 
 function clearStatus() {
@@ -210,6 +262,8 @@ function clearStatus() {
 }
 
 function returnHome() {
+  if (tariffExperience.isBusy()) return;
+  tariffExperience.reset();
   visit++;
   cancelAnimationFrame(animationFrame);
   audio.stop();
