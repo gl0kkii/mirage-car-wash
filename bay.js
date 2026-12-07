@@ -3,9 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
-export async function createBay({ scene, renderer, quality }) {
-  const asset = new URL('./assets/bay-interior.glb', import.meta.url);
-  const { scene: bay } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(asset.href);
+export async function createBay({ scene, renderer, quality, model }) {
+  const { scene: bay } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(model, '');
   const gate = bay.getObjectByName('BayGate');
   const closedGateY = gate.position.y - 0.016;
   gate.position.y = closedGateY;

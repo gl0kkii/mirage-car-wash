@@ -5,11 +5,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 const wheelCorners = ['LF', 'RF', 'LR', 'RR'];
 const shadowParts = /^(ext_Body_|A_Tyre_|ext_Wheel_paint|Main_Wing)/i;
 
-export async function createPorsche({ scene, quality }) {
-  const asset = quality === 'low'
-    ? new URL('./assets/porsche-911-gt3-rs-low.glb', import.meta.url)
-    : new URL('./assets/porsche-911-gt3-rs.glb', import.meta.url);
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(asset.href);
+export async function createPorsche({ scene, quality, model }) {
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(model, '');
   const chassis = gltf.scene;
   const root = new THREE.Group();
   root.name = 'Porsche 911 GT3 RS';

@@ -82,14 +82,14 @@ main {
   opacity: var(--fill-opacity, 0);
 }
 
-.intro:not([data-playing]):has(.intro-button:focus-visible) {
+.intro:not([data-playing], [data-loading]):has(.intro-button:focus-visible) {
   --fill-opacity: var(--active-fill-opacity);
   --title-color: #fff;
   --title-glow: var(--active-title-glow);
 }
 
 @media (any-hover: hover) and (any-pointer: fine) {
-  .intro:not([data-playing]):has(.intro-button:hover) {
+  .intro:not([data-playing], [data-loading]):has(.intro-button:hover) {
     --fill-opacity: var(--active-fill-opacity);
     --title-color: #fff;
     --title-glow: var(--active-title-glow);
@@ -103,6 +103,12 @@ main {
   left: 50%;
   translate: -50% -50%;
   pointer-events: none;
+}
+
+.intro[data-loading] .intro-outline {
+  opacity: var(--line-opacity, 0);
+  stroke-dasharray: 1;
+  stroke-dashoffset: var(--line-offset, 1);
 }
 
 .intro-sand {
@@ -136,12 +142,6 @@ main {
     mask-position: var(--reveal, 100%) center;
     mask-repeat: no-repeat;
     mask-size: 220% 100%;
-  }
-
-  .intro[data-playing] .intro-outline {
-    opacity: var(--line-opacity, 0);
-    stroke-dasharray: 1;
-    stroke-dashoffset: var(--line-offset, 1);
   }
 
   @supports not (mask-image: linear-gradient(black, transparent)) {

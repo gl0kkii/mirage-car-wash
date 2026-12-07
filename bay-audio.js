@@ -1,10 +1,5 @@
 import { timing } from './scene-timing.js';
-
-const audioUrls = {
-  start: new URL('./assets/bay-audio-start.mp3', import.meta.url).href,
-  idle: new URL('./assets/bay-audio-idle.wav', import.meta.url).href,
-  roll: new URL('./assets/bay-audio-roll.mp3', import.meta.url).href,
-};
+import { audioAssets } from './scene-loading.js';
 
 const { ignition, gateStart, gateOpen: gateEnd, driveStart, driveEnd, ignitionOff: shutdown, doorsStart } = timing;
 const engineEnd = shutdown + 0.49;
@@ -21,8 +16,8 @@ export function createBayAudio() {
   let muted = false;
   const playing = new Set();
 
-  function preload() {
-    preparation ??= loadAudioBank().then((result) => (bank = result)).catch(() => null);
+  function preload(readAsset) {
+    preparation ??= loadAudioBank(readAsset).then((result) => (bank = result)).catch(() => null);
     return preparation;
   }
 
@@ -137,15 +132,13 @@ export function createBayAudio() {
   return { preload, unlock, play, update, setMuted, stop };
 }
 
-async function loadAudioBank() {
+async function loadAudioBank(readAsset) {
   const Offline = window.OfflineAudioContext ?? window.webkitOfflineAudioContext;
   if (!Offline) return null;
   const decoder = new Offline(1, 1, 44100);
-  const entries = await Promise.all(Object.entries(audioUrls).map(async ([name, url]) => {
+  const entries = await Promise.all(Object.entries(audioAssets).map(async ([name, file]) => {
     try {
-      const response = await fetch(url);
-      if (!response.ok) return [name, null];
-      return [name, await decoder.decodeAudioData(await response.arrayBuffer())];
+      return [name, await decoder.decodeAudioData(await readAsset(file))];
     } catch {
       return [name, null];
     }

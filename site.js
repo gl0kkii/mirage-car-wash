@@ -1,5 +1,6 @@
-import './intro.js';
+import { createIntro } from './intro.js';
 import { createBayAudio } from './bay-audio.js';
+import { audioAssets, bayAsset, createLoadProgress, porscheAsset } from './scene-loading.js';
 import { sampleShot, timing } from './scene-timing.js';
 
 const intro = document.querySelector('.intro');
@@ -16,6 +17,7 @@ const back = document.querySelector('.bay-return');
 const fallbackNote = document.querySelector('.bay-fallback-note');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const audio = createBayAudio();
+const introduction = createIntro(intro);
 
 let phase = 'intro';
 let visit = 0;
@@ -42,7 +44,7 @@ document.addEventListener('keydown', (event) => {
 
 window.addEventListener('resize', () => {
   cinematic?.resize();
-  if (phase === 'final') cinematic?.render(shot);
+  if (phase === 'final') cinematic?.renderStill(shot);
 });
 
 reducedMotion.addEventListener('change', ({ matches }) => {
@@ -53,26 +55,53 @@ reducedMotion.addEventListener('change', ({ matches }) => {
   }
 });
 
-// Let the title paint before fetching and compiling the next screen.
-window.setTimeout(() => { void prepare(); }, 180);
+void prepare();
 
 function prepare() {
-  preparation ??= Promise.all([
-    import('./cinematic.js').then(({ createCinematic }) => createCinematic(canvas)).catch(async (error) => {
-      console.warn('Mirage 3D scene could not be initialized.', error);
-      const poster = new Image();
-      poster.src = new URL('./assets/bay-fallback.jpg', import.meta.url).href;
-      await poster.decode().catch(() => {});
-      return null;
-    }),
-    audio.preload(),
-  ]).then(([renderer, recordings]) => {
+  preparation ??= introduction.titleReady.then(loadScene).then((renderer) => {
     cinematic = renderer;
-    soundAvailable = Boolean(recordings?.start);
+    introduction.finish();
     return renderer;
   });
 
   return preparation;
+}
+
+async function loadScene() {
+  introduction.begin();
+
+  try {
+    const { createCinematic, selectRenderQuality } = await import('./cinematic.js');
+    const quality = selectRenderQuality();
+    const car = porscheAsset(quality);
+    const audioFiles = Object.values(audioAssets);
+    const loading = createLoadProgress([bayAsset, car, ...audioFiles], introduction.update);
+    loading.stage('module');
+
+    const recordings = audio.preload(loading.read).then((bank) => {
+      audioFiles.forEach(loading.settle);
+      loading.stage('audio');
+      return bank;
+    });
+    const renderer = createCinematic(canvas, {
+      quality,
+      onStage: loading.stage,
+      async loadModels() {
+        const [bay, porsche] = await Promise.all([loading.read(bayAsset), loading.read(car)]);
+        return { bay, porsche };
+      },
+    });
+
+    const [sceneRenderer, soundBank] = await Promise.all([renderer, recordings]);
+    soundAvailable = Boolean(soundBank?.start);
+    return sceneRenderer;
+  } catch (error) {
+    console.warn('Mirage 3D scene could not be initialized.', error);
+    const poster = new Image();
+    poster.src = new URL('./assets/bay-fallback.jpg', import.meta.url).href;
+    await poster.decode().catch(() => {});
+    return null;
+  }
 }
 
 async function launch() {
@@ -161,13 +190,13 @@ function showStill() {
   audio.stop();
   showView();
   shot = sampleShot(timing.interface);
-  cinematic.render(shot);
   replay.hidden = true;
   sound.hidden = true;
   showFinal();
 }
 
 function showFinal() {
+  cinematic?.renderStill(shot);
   phase = 'final';
   curtain.style.opacity = '0';
   overlay.inert = false;

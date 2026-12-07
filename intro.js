@@ -1,24 +1,113 @@
-const scene = document.querySelector('.intro');
-const motion = matchMedia('(prefers-reduced-motion: no-preference)');
-
-if (motion.matches) playIntro(scene);
-
-function playIntro(scene) {
-  const button = scene.querySelector('.intro-button');
-  const title = scene.querySelector('.intro-title');
-  const canvas = scene.querySelector('.intro-sand');
+export function createIntro(scene) {
+  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+  const ring = scene.querySelector('.intro-frame');
   const outline = scene.querySelector('.intro-outline');
   const shape = scene.querySelector('#intro-shape');
   const spark = scene.querySelector('.intro-spark');
   const halo = scene.querySelector('.intro-halo');
-  const lineLength = shape.getTotalLength();
+  const length = shape.getTotalLength();
+  const titleReady = motion.matches ? revealTitle(scene, motion) : Promise.resolve();
+  let started;
+  let frame;
+  let previous;
+  let displayed = 0;
+  let target = 0;
+  let complete = false;
+
+  ring.setAttribute('role', 'progressbar');
+  ring.setAttribute('aria-label', 'Загрузка сцены');
+  ring.removeAttribute('aria-hidden');
+  ring.setAttribute('aria-valuenow', '0');
+  motion.addEventListener('change', syncMotion);
+
+  function begin() {
+    started = performance.now();
+    schedule();
+  }
+
+  function update(value) {
+    if (complete) return;
+    target = Math.max(target, Math.min(value, 0.999));
+    schedule();
+  }
+
+  function finish() {
+    complete = true;
+    cancelAnimationFrame(frame);
+    motion.removeEventListener('change', syncMotion);
+    paint(1);
+    spark.setAttribute('opacity', '0');
+    delete scene.dataset.loading;
+    ring.setAttribute('aria-hidden', 'true');
+    ring.removeAttribute('role');
+    ring.removeAttribute('aria-valuenow');
+    ring.removeAttribute('aria-label');
+  }
+
+  function syncMotion() {
+    cancelAnimationFrame(frame);
+    frame = undefined;
+    previous = undefined;
+    schedule();
+  }
+
+  function schedule() {
+    if (!motion.matches) {
+      displayed = target;
+      spark.setAttribute('opacity', '0');
+      paint(displayed);
+    } else if (frame === undefined) {
+      frame = requestAnimationFrame(render);
+    }
+  }
+
+  function render(now) {
+    frame = undefined;
+    const gap = target - displayed;
+    const delta = Math.min(42, now - (previous ?? now - 16));
+    previous = now;
+    const speed = gap > 0.12 ? 22 : 52;
+    const advance = Math.min(delta / 150, gap * (1 - Math.exp(-delta / speed)));
+    displayed = gap < 0.001 ? target : displayed + advance;
+    paint(displayed);
+
+    if (started !== undefined) {
+      const age = Math.max(0, now - started);
+      const flash = Math.sin(Math.PI * clamp(age / 185)) ** 2;
+      const fade = clamp((1 - displayed) / 0.085);
+      const tip = shape.getPointAtLength(length * displayed);
+      spark.setAttribute('transform', `translate(${tip.x} ${tip.y})`);
+      spark.setAttribute('opacity', Math.min(1, 0.88 * clamp(age / 55) + flash * 0.4) * fade);
+      halo.setAttribute('r', 12 + flash * 10);
+      if (age < 185 || displayed < target) {
+        schedule();
+        return;
+      }
+    }
+
+    previous = undefined;
+  }
+
+  function paint(value) {
+    outline.style.setProperty('--line-opacity', value > 0 ? 1 : 0);
+    outline.style.setProperty('--line-offset', 1 - value);
+    const percent = String(Math.floor(value * 100));
+    if (ring.getAttribute('aria-valuenow') !== percent) ring.setAttribute('aria-valuenow', percent);
+  }
+
+  return { titleReady, begin, update, finish };
+}
+
+function revealTitle(scene, motion) {
+  const button = scene.querySelector('.intro-button');
+  const title = scene.querySelector('.intro-title');
+  const canvas = scene.querySelector('.intro-sand');
   const sand = createSand(canvas);
-  const outlineStart = 1580;
-  const flashDuration = 110;
-  const traceDuration = 2200;
   let frame;
   let startTime;
   let revealing = true;
+  let ready;
+  const titleReady = new Promise((resolve) => { ready = resolve; });
 
   scene.dataset.playing = '';
   sand?.resize();
@@ -33,6 +122,8 @@ function playIntro(scene) {
     if (scene.hasAttribute('data-playing')) frame = requestAnimationFrame(render);
   });
 
+  return titleReady;
+
   function resizeSand() {
     sand?.resize();
   }
@@ -40,11 +131,11 @@ function playIntro(scene) {
   function finish() {
     cancelAnimationFrame(frame);
     delete scene.dataset.playing;
-    spark.setAttribute('opacity', '0');
     window.removeEventListener('resize', resizeSand);
     motion.removeEventListener('change', finish);
     button.removeEventListener('focus', finishOnKeyboardFocus);
     button.removeEventListener('click', finish);
+    ready();
   }
 
   function finishOnKeyboardFocus() {
@@ -54,7 +145,7 @@ function playIntro(scene) {
   function render(now) {
     startTime ??= now;
     const elapsed = now - startTime;
-    if (elapsed >= outlineStart + flashDuration + traceDuration) {
+    if (elapsed >= 1800) {
       finish();
       return;
     }
@@ -64,26 +155,10 @@ function playIntro(scene) {
       title.style.setProperty('--reveal', `${(1 - reveal) * 100}%`);
       title.style.setProperty('--title-opacity', reveal);
       revealing = reveal < 1;
+      if (!revealing) ready();
     }
 
-    if (!canvas.hidden) {
-      if (elapsed <= 1800) sand?.draw(elapsed);
-      else canvas.hidden = true;
-    }
-
-    if (elapsed >= outlineStart) {
-      const age = elapsed - outlineStart;
-      const progress = clamp((age - flashDuration) / traceDuration);
-      const flash = Math.sin(Math.PI * clamp(age / 185)) ** 2;
-      const fade = clamp((1 - progress) / 0.085);
-      const tip = shape.getPointAtLength(lineLength * progress);
-
-      outline.style.setProperty('--line-opacity', progress > 0 ? 1 : 0);
-      outline.style.setProperty('--line-offset', 1 - progress);
-      spark.setAttribute('transform', `translate(${tip.x} ${tip.y})`);
-      spark.setAttribute('opacity', Math.min(1, 0.88 * clamp(age / 55) + flash * 0.4) * fade);
-      halo.setAttribute('r', 12 + flash * 10);
-    }
+    sand?.draw(elapsed);
 
     frame = requestAnimationFrame(render);
   }

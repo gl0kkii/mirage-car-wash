@@ -3,12 +3,17 @@ import { createBay } from './bay.js';
 import { createPorsche } from './porsche.js';
 import { sampleShot } from './scene-timing.js';
 
-export async function createCinematic(canvas) {
+export function selectRenderQuality() {
   const narrow = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
   const cores = navigator.hardwareConcurrency || 4;
   const memory = navigator.deviceMemory || 8;
-  const quality = memory <= 4 || (narrow && cores < 6) ? 'low' : narrow || cores < 8 ? 'medium' : 'high';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', powerPreference: 'high-performance' });
+  return memory <= 4 || (narrow && cores < 6) ? 'low' : narrow || cores < 8 ? 'medium' : 'high';
+}
+
+export async function createCinematic(canvas, { quality = selectRenderQuality(), loadModels, onStage = () => {} }) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const gl = renderer.getContext();
+  const maxRenderSize = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x08090c);
   scene.fog = new THREE.FogExp2(0x0b0d13, 0.024);
@@ -22,31 +27,69 @@ export async function createCinematic(canvas) {
   camera.position.set(0, 1.42, 7.5);
   camera.lookAt(0, 1.1, -3.4);
   const frame = canvas.closest('main');
-  const ratioLimit = { low: 0.95, medium: 1.12, high: 1.45 }[quality];
-  let pixelRatio = Math.min(window.devicePixelRatio || 1, ratioLimit);
+  const budget = {
+    low: { moving: 1_500_000, still: 3_200_000, reflection: 640 },
+    medium: { moving: 2_500_000, still: 4_200_000, reflection: 768 },
+    high: { moving: 4_000_000, still: 5_200_000, reflection: 1024 },
+  }[quality];
+  const reflectionTargets = [];
+  let resolutionScale = 1;
+  let still = false;
+  let movingBufferNeedsResize = false;
+  let reflectionNeedsRefresh = false;
   let lastFrameTime;
   let frameCount = 0;
   let frameSum = 0;
   let lastResize = 0;
-  let bay;
-  let porsche;
 
   try {
-    [bay, porsche] = await Promise.all([
-      createBay({ scene, renderer, quality }),
-      createPorsche({ scene, renderer, quality }),
+    const models = await loadModels(quality);
+    const [bay, porsche] = await Promise.all([
+      createBay({ scene, renderer, quality, model: models.bay }),
+      createPorsche({ scene, renderer, quality, model: models.porsche }),
     ]);
+    onStage('models');
+
+    scene.traverse((object) => {
+      if (object.isReflector) reflectionTargets.push(object.getRenderTarget());
+    });
+    if (reflectionTargets.length) {
+      const supportedSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+      const samples = Array.from(supportedSamples || []).find((count) => count <= 4) || 0;
+      for (const target of reflectionTargets) target.samples = samples;
+    }
     const headlights = createHeadlights(scene, porsche.headlamps, quality);
     resize();
 
     function render(shot, timestamp) {
+      if (still || movingBufferNeedsResize) {
+        still = false;
+        movingBufferNeedsResize = false;
+        resize();
+      }
       if (timestamp !== undefined) adaptResolution(timestamp);
+      draw(shot);
+    }
+
+    function renderStill(shot) {
+      if (!still) {
+        still = true;
+        resize();
+      }
+      draw(shot);
+    }
+
+    function draw(shot) {
       renderer.toneMappingExposure = shot.exposure;
       bay.setGate(shot.gate);
       porsche.update(shot);
       headlights.update(shot);
       bay.updateReflection?.(camera);
       renderer.render(scene, camera);
+      // The medium tier renders reflections every other frame. After resizing,
+      // paint a second frame so the new target never displays its empty buffer.
+      if (reflectionNeedsRefresh && quality === 'medium') renderer.render(scene, camera);
+      reflectionNeedsRefresh = false;
     }
 
     // Warm up the lit frame with an open shutter while the entry screen is visible.
@@ -55,10 +98,12 @@ export async function createCinematic(canvas) {
     porsche.update(warmFrame);
     headlights.update(warmFrame);
     await renderer.compileAsync(scene, camera);
+    onStage('compiled');
     render(warmFrame);
     render(sampleShot(0));
+    await finishWarmup(gl);
 
-    return { render, resize, resetFrameBudget };
+    return { render, renderStill, resize, resetFrameBudget };
   } catch (error) {
     renderer.dispose();
     throw error;
@@ -73,14 +118,33 @@ export async function createCinematic(canvas) {
       : 42;
     camera.fov = Math.max(42, vertical);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(width, height, false);
+
+    const pixelBudget = still ? budget.still : budget.moving;
+    const limit = Math.min(window.devicePixelRatio || 1, maxRenderSize / Math.max(width, height),
+      Math.sqrt(pixelBudget / (width * height)));
+    const ratio = still ? limit : Math.max(Math.min(1, limit), limit * resolutionScale);
+    if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)
+      || renderer.getPixelRatio() !== ratio) {
+      renderer.setDrawingBufferSize(width, height, ratio);
+    }
+
+    const reflectionRatio = Math.min(ratio, (still ? 1536 : budget.reflection) / Math.max(width, height));
+    const reflectionWidth = Math.max(1, Math.round(width * reflectionRatio));
+    const reflectionHeight = Math.max(1, Math.round(height * reflectionRatio));
+    for (const target of reflectionTargets) {
+      if (target.width === reflectionWidth && target.height === reflectionHeight) continue;
+      target.setSize(reflectionWidth, reflectionHeight);
+      reflectionNeedsRefresh = true;
+    }
   }
 
   function resetFrameBudget() {
+    resolutionScale = 1;
+    movingBufferNeedsResize = true;
     lastFrameTime = undefined;
     frameCount = 0;
     frameSum = 0;
+    lastResize = 0;
   }
 
   function adaptResolution(now) {
@@ -91,13 +155,33 @@ export async function createCinematic(canvas) {
     frameSum += delta;
     if (frameCount < 36) return;
 
-    if (frameSum / frameCount > 22 && pixelRatio > 0.7 && now - lastResize > 1400) {
-      pixelRatio = Math.max(0.7, pixelRatio * 0.83);
+    if (frameSum / frameCount > 22 && renderer.getPixelRatio() > 1 && now - lastResize > 1400) {
+      resolutionScale *= 0.88;
       lastResize = now;
       resize();
     }
     frameCount = 0;
     frameSum = 0;
+  }
+}
+
+async function finishWarmup(gl) {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) throw new Error('Could not finalize the first 3D frame.');
+  gl.flush();
+
+  try {
+    await new Promise((resolve, reject) => {
+      function poll() {
+        const status = gl.clientWaitSync(fence, 0, 0);
+        if (status === gl.WAIT_FAILED) reject(new Error('The first 3D frame could not be rendered.'));
+        else if (status === gl.TIMEOUT_EXPIRED) requestAnimationFrame(poll);
+        else resolve();
+      }
+      poll();
+    });
+  } finally {
+    gl.deleteSync(fence);
   }
 }
 
