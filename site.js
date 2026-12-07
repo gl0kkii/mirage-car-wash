@@ -224,7 +224,7 @@ function moveCamera(target, signal) {
 
   orbitMoving = true;
   const from = orbit;
-  const duration = 980;
+  const duration = 1720;
   return new Promise((resolve) => {
     let first;
     let frame;

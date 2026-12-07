@@ -391,3 +391,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (orientation: portrait) {
+  .tariff-detail,
+  .tariff-detail[data-side="right"] {
+    box-sizing: border-box;
+    max-height: 28dvh;
+  }
+}

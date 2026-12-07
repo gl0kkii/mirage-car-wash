@@ -152,19 +152,35 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
       return true;
     }
 
-    const widthFactor = THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.3);
-    const angle = THREE.MathUtils.lerp(0.21, 0.29, widthFactor) * orbit;
+    const progress = Math.abs(orbit);
+    const sway = progress * progress;
     const radius = homePosition.z - carZ;
-    const sway = orbit * orbit;
-    const originalX = radius * Math.sin(angle);
-    const originalZ = carZ + radius * Math.cos(angle);
-    const originalTargetZ = THREE.MathUtils.lerp(homeTarget.z, carZ - 0.65, sway);
-    const focusDistance = Math.hypot(originalX, originalZ - originalTargetZ);
-    const x = originalX + 0.58 * orbit;
-    const z = originalZ + 0.14 * sway;
+    const widthFactor = THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.3);
+    const frontAngle = THREE.MathUtils.lerp(0.21, 0.29, widthFactor);
+    const rearFocusZ = carZ - 0.65;
+    const targetZ = THREE.MathUtils.lerp(homeTarget.z, rearFocusZ, sway);
+    const focusDistance = Math.hypot(
+      radius * Math.sin(frontAngle * progress),
+      carZ + radius * Math.cos(frontAngle * progress) - targetZ,
+    );
+    const rearDistance = Math.hypot(
+      radius * Math.sin(frontAngle),
+      carZ + radius * Math.cos(frontAngle) - rearFocusZ,
+    );
+    const rearX = 1.6;
+    const advance = 0.72;
+    const rearZ = rearFocusZ - Math.sqrt(rearDistance ** 2 - rearX ** 2) + advance;
+
+    // Follow the aisle beside the open doors, then tuck into the gate opening.
+    const enterAisle = THREE.MathUtils.smoothstep(progress, 0, 0.36);
+    const approachGate = THREE.MathUtils.smoothstep(progress, 0.56, 0.82);
+    const x = Math.sign(orbit) * enterAisle * THREE.MathUtils.lerp(2.4, rearX, approachGate);
+    const z = THREE.MathUtils.lerp(homePosition.z, rearZ, progress);
     camera.position.set(x, homePosition.y + 0.1 * sway, z);
-    // Keep the focus distance and pitch as the camera moves in the horizontal plane.
-    camera.lookAt(0, homeTarget.y, z - Math.sqrt(focusDistance ** 2 - x ** 2));
+    const aimX = 0.27 * orbit * sway - x;
+    const aimZ = targetZ + advance * sway - z;
+    const aimScale = focusDistance / Math.hypot(aimX, aimZ);
+    camera.lookAt(x + aimX * aimScale, homeTarget.y, z + aimZ * aimScale);
     return true;
   }
 

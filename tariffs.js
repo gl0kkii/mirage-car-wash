@@ -79,8 +79,8 @@ export function createTariffExperience(root, { getDoorAnchors, moveCamera }) {
     detail.inert = true;
     await Promise.all([
       orbit,
-      animate(summary, enterPanel(side), 480, signal),
-      animate(form, enterPanel(-side), 480, signal, 55),
+      animate(summary, enterPanel(side), 480, signal, 740),
+      animate(form, enterPanel(-side), 480, signal, 795),
     ]);
     if (signal.aborted) return;
     detail.inert = false;
