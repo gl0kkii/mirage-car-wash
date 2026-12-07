@@ -3,9 +3,9 @@ export const bayAsset = {
   bytes: 1044952,
 };
 
-const porscheAssets = {
-  low: { url: new URL('./assets/porsche-911-gt3-rs-low.glb', import.meta.url).href, bytes: 3116792 },
-  full: { url: new URL('./assets/porsche-911-gt3-rs.glb', import.meta.url).href, bytes: 4530424 },
+export const porscheAsset = {
+  url: new URL('./Porsche-911-GT3-RS-doors.glb', import.meta.url).href,
+  bytes: 62670264,
 };
 
 export const audioAssets = {
@@ -13,10 +13,6 @@ export const audioAssets = {
   idle: { url: new URL('./assets/bay-audio-idle.wav', import.meta.url).href, bytes: 66608 },
   roll: { url: new URL('./assets/bay-audio-roll.mp3', import.meta.url).href, bytes: 74319 },
 };
-
-export function porscheAsset(quality) {
-  return quality === 'low' ? porscheAssets.low : porscheAssets.full;
-}
 
 // Bytes are measured from the decoded response stream, matching the bundled file sizes.
 // The remaining stages acknowledge actual work. Only the ready scene can close the ring.
@@ -43,36 +39,36 @@ export function createLoadProgress(files, report) {
   }
 
   async function read(file) {
-    try {
-      const response = await fetch(file.url);
-      if (!response.ok) throw new Error(`Could not load scene asset (${response.status}): ${file.url}`);
-      if (!response.body) return await response.arrayBuffer();
-
-      const reader = response.body.getReader();
-      const chunks = [];
-      let size = 0;
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          size += value.byteLength;
-          credit(file, size);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-
-      const contents = new Uint8Array(size);
-      let offset = 0;
-      for (const chunk of chunks) {
-        contents.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return contents.buffer;
-    } finally {
-      credit(file, file.bytes);
+    const response = await fetch(file.url);
+    if (!response.ok) throw new Error(`Could not load scene asset (${response.status}): ${file.url}`);
+    if (!response.body) {
+      const contents = await response.arrayBuffer();
+      credit(file, contents.byteLength);
+      return contents;
     }
+
+    const reader = response.body.getReader();
+    let contents = new Uint8Array(file.bytes);
+    let size = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const end = size + value.byteLength;
+        if (end > contents.byteLength) {
+          const larger = new Uint8Array(Math.max(end, contents.byteLength * 2));
+          larger.set(contents);
+          contents = larger;
+        }
+        contents.set(value, size);
+        size = end;
+        credit(file, size);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    return size === contents.byteLength ? contents.buffer : contents.buffer.slice(0, size);
   }
 
   function stage(name) {

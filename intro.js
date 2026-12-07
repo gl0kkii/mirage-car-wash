@@ -11,6 +11,7 @@ export function createIntro(scene) {
   let frame;
   let previous;
   let displayed = 0;
+  let velocity = 0;
   let target = 0;
   let complete = false;
 
@@ -26,8 +27,9 @@ export function createIntro(scene) {
   }
 
   function update(value) {
-    if (complete) return;
-    target = Math.max(target, Math.min(value, 0.999));
+    const next = Math.min(value, 0.999);
+    if (complete || !Number.isFinite(value) || next <= target) return;
+    target = next;
     schedule();
   }
 
@@ -48,6 +50,7 @@ export function createIntro(scene) {
     cancelAnimationFrame(frame);
     frame = undefined;
     previous = undefined;
+    velocity = 0;
     schedule();
   }
 
@@ -63,12 +66,23 @@ export function createIntro(scene) {
 
   function render(now) {
     frame = undefined;
-    const gap = target - displayed;
-    const delta = Math.min(42, now - (previous ?? now - 16));
+    const delta = Math.min(20, Math.max(0, now - (previous ?? now))) / 1000;
     previous = now;
-    const speed = gap > 0.12 ? 22 : 52;
-    const advance = Math.min(delta / 150, gap * (1 - Math.exp(-delta / speed)));
-    displayed = gap < 0.001 ? target : displayed + advance;
+
+    // A critically damped spring keeps its velocity when a new batch of bytes arrives.
+    // Integrate at most one short step so a missed frame cannot leap around the contour.
+    const rate = 20;
+    const gap = target - displayed;
+    const decay = Math.exp(-rate * delta);
+    const slope = rate * gap - velocity;
+    const remaining = (gap + slope * delta) * decay;
+    if (remaining * length <= 0.25) {
+      displayed = target;
+      velocity = 0;
+    } else {
+      displayed = Math.max(displayed, target - remaining);
+      velocity = (velocity + rate * slope * delta) * decay;
+    }
     paint(displayed);
 
     if (started !== undefined) {

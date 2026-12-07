@@ -44,11 +44,13 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
 
   try {
     const models = await loadModels(quality);
+    await paintLoadingFrame();
     const [bay, porsche] = await Promise.all([
       createBay({ scene, renderer, quality, model: models.bay }),
       createPorsche({ scene, renderer, quality, model: models.porsche }),
     ]);
     onStage('models');
+    await paintLoadingFrame();
 
     scene.traverse((object) => {
       if (object.isReflector) reflectionTargets.push(object.getRenderTarget());
@@ -99,7 +101,9 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
     headlights.update(warmFrame);
     await renderer.compileAsync(scene, camera);
     onStage('compiled');
+    await paintLoadingFrame();
     render(warmFrame);
+    await paintLoadingFrame();
     render(sampleShot(0));
     await finishWarmup(gl);
 
@@ -163,6 +167,11 @@ export async function createCinematic(canvas, { quality = selectRenderQuality(),
     frameCount = 0;
     frameSum = 0;
   }
+}
+
+function paintLoadingFrame() {
+  // Let the contour paint between the download, decode and GPU upload work.
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 
 async function finishWarmup(gl) {

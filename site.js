@@ -73,9 +73,8 @@ async function loadScene() {
   try {
     const { createCinematic, selectRenderQuality } = await import('./cinematic.js');
     const quality = selectRenderQuality();
-    const car = porscheAsset(quality);
     const audioFiles = Object.values(audioAssets);
-    const loading = createLoadProgress([bayAsset, car, ...audioFiles], introduction.update);
+    const loading = createLoadProgress([bayAsset, porscheAsset, ...audioFiles], introduction.update);
     loading.stage('module');
 
     const recordings = audio.preload(loading.read).then((bank) => {
@@ -87,7 +86,7 @@ async function loadScene() {
       quality,
       onStage: loading.stage,
       async loadModels() {
-        const [bay, porsche] = await Promise.all([loading.read(bayAsset), loading.read(car)]);
+        const [bay, porsche] = await Promise.all([loading.read(bayAsset), loading.read(porscheAsset)]);
         return { bay, porsche };
       },
     });
